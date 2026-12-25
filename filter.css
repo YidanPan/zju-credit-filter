@@ -1,0 +1,20 @@
+#contentBox .zcf-hidden { display: none !important; }
+#zcf-bar {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  padding: 10px 12px; margin: 8px 0 12px; clear: both;
+  border: 1px solid #d5e3ef; border-radius: 6px;
+  background: #f6faff; color: #203c54; font: 14px/1.5 system-ui,sans-serif;
+}
+#zcf-bar button {
+  cursor: pointer; min-width: 36px; padding: 3px 10px;
+  border: 1px solid #bed1e1; border-radius: 5px;
+  color: #224c72; background: white; font: inherit;
+}
+#zcf-bar button:hover { border-color: #1264ac; }
+#zcf-bar button[aria-pressed=true] { background: #1163a6; border-color: #1163a6; color: white; }
+#zcf-bar span { margin-left: auto; color: #47627b; font-size: 13px; }
+#zcf-bar select { width: 76px; height: 29px; border: 1px solid #bed1e1; border-radius: 5px; background: white; color: #224c72; }
+#zcf-bar label { margin: 0 6px; font-weight: normal; cursor: pointer; }
+#zcf-bar input { vertical-align: middle; margin: 0; }
+#zcf-bar button:last-of-type { width: 88px; }
+#zcf-bar button:disabled { opacity: .65; cursor: default; }
