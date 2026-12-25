@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
   "name": "浙大选课 · 学分筛选",
-  "version": "1.1.4",
+  "version": "1.2.0",
+  "permissions": ["storage"],
   "description": "按学分单选或多选，支持加载全部课程，可与 Lazuli 同时使用。",
   "content_scripts": [{
     "matches": ["*://zdbk.zju.edu.cn/jwglxt/xsxk/*"],

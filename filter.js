@@ -31,6 +31,50 @@
     if (!multi.checked && selected.size > 1) choose([...selected].pop());
   });
   bar.append(other, label);
+  const defaultSeconds = 1.75;
+  let seconds = defaultSeconds;
+  const interval = document.createElement('input');
+  interval.type = 'number';
+  interval.min = '0.5';
+  interval.max = '60';
+  interval.step = '0.01';
+  interval.value = String(seconds);
+  interval.title = '0.5–60 秒，清空后恢复默认 1.75 秒';
+  const intervalLabel = document.createElement('label');
+  intervalLabel.append('翻页间隔 ', interval, ' 秒');
+  bar.append(intervalLabel);
+  const validSeconds = n => Number.isFinite(n) && n >= 0.5 && n <= 60;
+  let edited = false;
+  const storage = globalThis.chrome?.storage?.local;
+  storage?.get('intervalSeconds').then(({intervalSeconds}) => {
+    if (edited || !validSeconds(intervalSeconds)) return;
+    seconds = intervalSeconds;
+    interval.value = String(seconds);
+    if (running) schedule();
+  }).catch(() => {});
+  interval.addEventListener('input', () => { edited = true; });
+  function applyInterval() {
+    edited = true;
+    const n = interval.valueAsNumber;
+    const nextSeconds = interval.value === '' ? defaultSeconds :
+      validSeconds(n) ? Math.round(n * 100) / 100 : seconds;
+    interval.value = String(nextSeconds);
+    if (nextSeconds === seconds) return;
+    seconds = nextSeconds;
+    if (running) schedule();
+    storage?.set({intervalSeconds: seconds}).catch(() => {
+      interval.title = '保存失败，本次设置仅在当前页面生效';
+    });
+  }
+  interval.addEventListener('blur', applyInterval);
+  interval.addEventListener('change', applyInterval);
+  interval.addEventListener('keydown', event => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      interval.blur();
+    }
+  });
   const more = button('加载全部', () => {
     if (running) stop('已暂停');
     else {
@@ -59,7 +103,7 @@
   }
   function schedule() {
     clearTimeout(timer);
-    timer = setTimeout(next, 1750);
+    timer = setTimeout(next, Math.round(seconds * 1000));
   }
   function next() {
     if (!running || current() !== running || finished()) return update();

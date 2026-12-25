@@ -18,3 +18,5 @@
 #zcf-bar input { vertical-align: middle; margin: 0; }
 #zcf-bar button:last-of-type { width: 88px; }
 #zcf-bar button:disabled { opacity: .65; cursor: default; }
+#zcf-bar input[type=number] { width: 74px; height: 29px; box-sizing: border-box; padding: 3px 5px; border: 1px solid #bed1e1; border-radius: 5px; color: #224c72; background: white; font: inherit; }
+#zcf-bar input[type=number]:invalid { border-color: #bd4200; }
