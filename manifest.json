@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "浙大选课 · 学分筛选",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "permissions": ["storage"],
   "description": "按学分筛选、跨类别收藏课程，翻页失败自动暂停，可与 Lazuli 同时使用。",
   "content_scripts": [{

@@ -37,3 +37,13 @@
 #zcf-favorites > div { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(90px, 1fr) minmax(85px, 20%) 72px auto; padding: 5px 4px; }
 #zcf-favorites > div:nth-child(odd) { background: white; }
 #zcf-favorites code { background: transparent; color: #47627b; overflow-wrap: anywhere; user-select: all; }
+#zcf-picker { flex: 1 0 100%; display: flex; align-items: center; gap: 8px; padding-top: 6px; }
+#zcf-picker[hidden] { display: none !important; }
+#zcf-picker select { width: min(440px, 68%); padding: 0 6px; }
+#contentBox .panel.zcf-card { position: relative; }
+#contentBox .panel.zcf-card > button.zcf-star.zcf-pinned {
+  display: inline-flex !important; align-items: center; justify-content: center;
+  position: absolute !important; left: 5px !important; top: 10px !important;
+  z-index: 5; margin: 0; width: 26px; height: 26px; padding: 0;
+  pointer-events: auto !important; visibility: visible !important; opacity: 1 !important;
+}

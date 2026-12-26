@@ -91,13 +91,49 @@
   saveNotice.setAttribute('role', 'status');
   bar.append(saveNotice);
 
+  const available = new Map();
+  const picker = document.createElement('div');
+  picker.id = 'zcf-picker';
+  picker.hidden = true;
+  const choices = document.createElement('select');
+  choices.setAttribute('aria-label', '从已加载课程中选择');
+  const add = document.createElement('button');
+  add.type = 'button';
+  add.textContent = '加入收藏';
+  add.disabled = true;
+  picker.append(choices, add);
+  choices.onchange = () => { add.disabled = !choices.value; };
+  add.onclick = () => {
+    const course = available.get(choices.value);
+    if (course && !favorites.has(course.id)) {
+      add.disabled = true;
+      toggleFavorite(course).finally(() => { add.disabled = !choices.value; });
+    }
+  };
+  let pickerKey = '';
+  function refreshPicker() {
+    picker.hidden = drawer.hidden;
+    if (drawer.hidden) return;
+    const options = [...available.values()].filter(c => !favorites.has(c.id));
+    const key = JSON.stringify(options);
+    if (pickerKey === key) return;
+    pickerKey = key;
+    const old = choices.value;
+    choices.replaceChildren(new Option(options.length ? '从已加载课程中选择…' : '暂无可添加的课程', ''));
+    for (const c of options) choices.add(new Option(c.name + ' · ' + c.credit + ' 学分 · ' + c.code, c.id));
+    choices.value = available.has(old) && !favorites.has(old) ? old : '';
+    choices.disabled = !options.length;
+    add.disabled = !choices.value;
+  }
+
   function renderFavorites() {
+    refreshPicker();
     const title = '收藏夹 ' + favorites.size;
     if (savedButton.textContent !== title) savedButton.textContent = title;
     savedButton.setAttribute('aria-expanded', String(!drawer.hidden));
     if (drawer.hidden) return;
     drawer.replaceChildren();
-    if (!favorites.size) drawer.textContent = '点击课程名旁的 ☆ 收藏，切换类别后也能在这里查看。';
+    if (!favorites.size) drawer.textContent = '点击课程旁的 ☆ 或在上方选择课程加入收藏。';
     for (const course of [...favorites.values()].sort((a,b) => b.time - a.time)) {
       const row = document.createElement('div');
       const name = document.createElement('strong');
@@ -137,33 +173,57 @@
   }
 
   function markCourse(head, credit) {
+    const panel = head.parentElement;
     let item = stars.get(head);
-    if (!item) {
-      const label = head.querySelector('.kcmc');
-      const name = label?.querySelector('a')?.textContent.trim();
-      const id = head.querySelector('input[name="kcdm"]')?.value ||
-        label?.id.replace(/^kcmc_/, '') || head.dataset.xkcdm;
-      if (!name || !id) return;
-      const course = {id, name, code: head.dataset.xkcdm || id,
-        credit: Number.isFinite(credit) ? credit : '未知'};
+    // Enhanced cards can hide the original title or replace it after our first render.
+    const details = panel.querySelector('a[aria-label*="查看课程详情"], a[title*="查看课程详情"]');
+    const label = head.querySelector('.kcmc');
+    const id = head.querySelector('input[name="kcdm"]')?.value ||
+      label?.id.replace(/^kcmc_/, '') || head.dataset.xkcdm ||
+      head.querySelector('[id^="xf_"]')?.id.slice(3) ||
+      panel.querySelector('table[id^="table_"]')?.id.replace(/^table_|_\d+$/g, '');
+    const title = details?.getAttribute('aria-label') || details?.title;
+    const name = title?.replace(/[，,]?\s*查看课程详情.*$/, '').trim() ||
+      details?.textContent.trim() || label?.querySelector('a')?.textContent.trim() ||
+      label?.textContent.split(/\d+(?:\.\d+)?\s*学分/)[0].trim().replace(/^\S+\s+/, '') ||
+      item?.course.name || id;
+    if (!name) return;
+    const key = id || 'title:' + name + ':' + credit;
+    if (!item || item.course.id !== key) {
+      item?.star.remove();
       const star = document.createElement('button');
       star.type = 'button';
       star.className = 'zcf-star';
-      star.addEventListener('click', event => {
-        event.stopPropagation();
-        toggleFavorite(course);
-      });
-      label.after(star);
-      item = {star, course};
+      item = {star, course: {id: key}};
       stars.set(head, item);
+      star.addEventListener('click', event => {
+        event.preventDefault();
+        event.stopPropagation();
+        toggleFavorite(item.course);
+      });
     }
     const {star, course} = item;
+    course.name = name;
+    course.code = head.dataset.xkcdm || id || '—';
+    course.credit = Number.isFinite(credit) ? credit : '未知';
+    // Keep the button outside the title that card renderers replace or hide.
+    if (details || !label || !label.querySelector('a')) {
+      panel.classList.add('zcf-card');
+      star.classList.add('zcf-pinned');
+      if (star.parentElement !== panel) panel.append(star);
+    } else {
+      panel.classList.remove('zcf-card');
+      star.classList.remove('zcf-pinned');
+      if (label.nextElementSibling !== star) label.after(star);
+    }
     const active = favorites.has(course.id);
-    if (star.getAttribute('aria-pressed') === String(active)) return;
-    star.setAttribute('aria-pressed', String(active));
-    star.title = (active ? '取消收藏 ' : '收藏 ') + course.name;
-    star.setAttribute('aria-label', star.title);
-    // The icon is CSS-only so the portal's course title text stays unchanged.
+    const hint = (active ? '取消收藏 ' : '收藏 ') + course.name;
+    if (star.title !== hint) {
+      star.setAttribute('aria-pressed', String(active));
+      star.title = hint;
+      star.setAttribute('aria-label', hint);
+    }
+    return course;
   }
   renderFavorites();
   storage?.get(null).then(data => {
@@ -189,7 +249,7 @@
     update();
   });
   more.id = 'zcf-load';
-  bar.append(status, drawer);
+  bar.append(status, picker, drawer);
 
   function choose(v) {
     if (!multi.checked || v === null) selected.clear();
@@ -333,14 +393,17 @@
     const extras = new Set([...selected].filter(v => !common.includes(v)));
     let matches = 0, unknown = 0;
     const heads = list.querySelectorAll('.panel > .kc_head');
+    available.clear();
     for (const head of heads) {
       let value = credits.get(head);
       if (value === undefined) {
-        const raw = head.querySelector('.kcmc i[id^="xf_"]')?.textContent.trim();
+        const raw = head.querySelector('[id^="xf_"]')?.textContent.trim() ||
+          head.textContent.match(/(\d+(?:\.\d+)?)\s*学分/)?.[1];
         value = raw ? Number(raw) : NaN;
         if (Number.isFinite(value)) credits.set(head, value);
       }
-      markCourse(head, value);
+      const course = markCourse(head, value);
+      if (course) available.set(course.id, course);
       const valid = Number.isFinite(value);
       if (!valid) unknown++;
       else if (!common.includes(value)) extras.add(value);
@@ -348,6 +411,7 @@
       head.parentElement.classList.toggle('zcf-hidden', hide);
       if (valid && !hide) matches++;
     }
+    refreshPicker();
     buttons.forEach((b,i) => b.setAttribute('aria-pressed',
       String(i ? selected.has(common[i-1]) : !selected.size)));
     const values = [...extras].sort((a,b) => a-b);
