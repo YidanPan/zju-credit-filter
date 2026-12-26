@@ -75,17 +75,121 @@
       interval.blur();
     }
   });
+  // One key per course lets two tabs save different courses without overwriting each other.
+  const prefix = 'zcf:favorite:';
+  const favorites = new Map();
+  const stars = new WeakMap();
+  const drawer = document.createElement('div');
+  drawer.id = 'zcf-favorites';
+  drawer.hidden = true;
+  const savedButton = button('收藏夹 0', () => {
+    drawer.hidden = !drawer.hidden;
+    renderFavorites();
+  });
+  savedButton.setAttribute('aria-controls', drawer.id);
+  const saveNotice = document.createElement('small');
+  saveNotice.setAttribute('role', 'status');
+  bar.append(saveNotice);
+
+  function renderFavorites() {
+    const title = '收藏夹 ' + favorites.size;
+    if (savedButton.textContent !== title) savedButton.textContent = title;
+    savedButton.setAttribute('aria-expanded', String(!drawer.hidden));
+    if (drawer.hidden) return;
+    drawer.replaceChildren();
+    if (!favorites.size) drawer.textContent = '点击课程名旁的 ☆ 收藏，切换类别后也能在这里查看。';
+    for (const course of [...favorites.values()].sort((a,b) => b.time - a.time)) {
+      const row = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = course.name;
+      const code = document.createElement('code');
+      code.textContent = course.code;
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除 ' + course.name);
+      remove.onclick = () => toggleFavorite(course);
+      row.append(name, code, course.credit + ' 学分', remove);
+      drawer.append(row);
+    }
+  }
+
+  function recordFavorite(key, value) {
+    if (!key.startsWith(prefix)) return;
+    if (value && value.id && key === prefix + value.id) favorites.set(value.id, value);
+    else favorites.delete(key.slice(prefix.length));
+  }
+
+  async function toggleFavorite(course) {
+    const key = prefix + course.id;
+    const save = !favorites.has(course.id);
+    const value = save ? {...course, time: Date.now()} : undefined;
+    try {
+      if (save) await storage.set({[key]: value});
+      else await storage.remove(key);
+      recordFavorite(key, value);
+      saveNotice.textContent = '';
+      renderFavorites();
+      update();
+    } catch {
+      saveNotice.textContent = '收藏更新失败，请刷新后重试';
+    }
+  }
+
+  function markCourse(head, credit) {
+    let item = stars.get(head);
+    if (!item) {
+      const label = head.querySelector('.kcmc');
+      const name = label?.querySelector('a')?.textContent.trim();
+      const id = head.querySelector('input[name="kcdm"]')?.value ||
+        label?.id.replace(/^kcmc_/, '') || head.dataset.xkcdm;
+      if (!name || !id) return;
+      const course = {id, name, code: head.dataset.xkcdm || id,
+        credit: Number.isFinite(credit) ? credit : '未知'};
+      const star = document.createElement('button');
+      star.type = 'button';
+      star.className = 'zcf-star';
+      star.addEventListener('click', event => {
+        event.stopPropagation();
+        toggleFavorite(course);
+      });
+      label.after(star);
+      item = {star, course};
+      stars.set(head, item);
+    }
+    const {star, course} = item;
+    const active = favorites.has(course.id);
+    if (star.getAttribute('aria-pressed') === String(active)) return;
+    star.setAttribute('aria-pressed', String(active));
+    star.title = (active ? '取消收藏 ' : '收藏 ') + course.name;
+    star.setAttribute('aria-label', star.title);
+    // The icon is CSS-only so the portal's course title text stays unchanged.
+  }
+  renderFavorites();
+  storage?.get(null).then(data => {
+    for (const [key, value] of Object.entries(data)) recordFavorite(key, value);
+    renderFavorites();
+    update();
+  }).catch(() => { saveNotice.textContent = '收藏读取失败，请刷新后重试'; });
+  globalThis.chrome?.storage?.onChanged?.addListener((changes, area) => {
+    if (area !== 'local' || !Object.keys(changes).some(k => k.startsWith(prefix))) return;
+    for (const [key, change] of Object.entries(changes)) recordFavorite(key, change.newValue);
+    renderFavorites();
+    update();
+  });
   const more = button('加载全部', () => {
     if (running) stop('已暂停');
+    else if (hasWarning()) stop('请先关闭教务网的错误提示');
+    else if (query !== queryKey()) stop('搜索条件已变，请重新查询');
     else {
       running = current();
       note = '';
-      lastProgress = Date.now();
       schedule();
     }
     update();
   });
-  bar.append(status);
+  more.id = 'zcf-load';
+  bar.append(status, drawer);
 
   function choose(v) {
     if (!multi.checked || v === null) selected.clear();
@@ -95,34 +199,97 @@
 
   const current = () => document.querySelector('#contentBox .tjxk_list');
   const finished = () => byId('isEnd')?.value === 'true' || byId('isHaveResult')?.value === '0';
-  let running = null, list = null, timer, lastProgress, note = '', previous = '';
+  let running = null, list = null, timer, watchdog, query, attempt, retry = false;
+  let note = '', previous = '';
+  function queryKey() {
+    const fields = ['current_dl','current_lx','xn','xq'].map(id => byId(id)?.value);
+    if (byId('current_dl')?.value === 'xk_9') {
+      for (const el of document.querySelectorAll('#zzxkSearchTable .form-control, #zzxkSearchTable input[type=checkbox], #cx_ylcx')) {
+        fields.push([el.name, el.value, el.checked]);
+      }
+    }
+    return JSON.stringify(fields);
+  }
+  const errorText = /服务器当前无法使用|服务器.{0,6}(繁忙|超载|维护|异常|错误)|请求.{0,5}(超时|失败)|网络.{0,5}(异常|错误|超时)|加载失败|访问过于频繁|系统繁忙|Service Unavailable|Gateway Timeout/i;
+  function hasWarning() {
+    return [...document.querySelectorAll('.modal, .bootbox, .layui-layer, [role=dialog], [role=alert], .jconfirm, .ui-dialog')].some(el => {
+      if (!errorText.test(el.textContent) || el.closest('[hidden], [aria-hidden=true]')) return false;
+      const style = getComputedStyle(el);
+      return style.display !== 'none' && style.visibility !== 'hidden';
+    });
+  }
   function stop(reason) {
     clearTimeout(timer);
+    clearTimeout(watchdog);
+    watchdog = null;
     running = null;
     note = reason;
+  }
+  function fail(reason) {
+    retry = true;
+    stop(reason + '，已暂停');
+    update();
+  }
+  function watchProgress() {
+    clearTimeout(watchdog);
+    watchdog = null;
+    watchdog = setTimeout(() => {
+      watchdog = null;
+      if (!running || current() !== running || finished()) return update();
+      if (Number(byId('jspage')?.value) > Number(byId('globJsPage')?.value)) return;
+      fail('翻页超时');
+    }, 15000);
   }
   function schedule() {
     clearTimeout(timer);
     timer = setTimeout(next, Math.round(seconds * 1000));
   }
+  function lastCourse() {
+    const rows = list.getElementsByClassName('kc_head');
+    return rows[rows.length - 1];
+  }
   function next() {
     if (!running || current() !== running || finished()) return update();
+    if (hasWarning()) return fail('教务网提示异常');
+    if (queryKey() !== query) {
+      stop('搜索条件已变，请重新查询');
+      return update();
+    }
     const page = Number(byId('jspage')?.value);
-    const requested = Number(byId('globJsPage')?.value);
+    const cursor = byId('globJsPage');
+    const requested = Number(cursor?.value);
     const link = byId('nextPage');
-    if (!link || !Number.isFinite(page + requested) || byId('isEnd')?.value !== 'false') {
+    if (!link || !Number.isFinite(page + requested) || byId('isEnd')?.value !== 'false' ||
+        byId('isHaveResult')?.value !== '1' || page <= 0) {
       stop('请使用页面原有的加载更多');
-    } else if (page > requested && byId('isHaveResult')?.value === '1') {
-      // Let the portal assemble the current search parameters and manage its own cursor.
+      return update();
+    }
+    // The portal advances globJsPage before posting and jspage only after success.
+    // Restore only our own failed request, on explicit retry with the same results.
+    if (retry && requested === page) {
+      if (attempt?.page !== page || attempt.cursor !== cursor ||
+          attempt.last !== lastCourse() ||
+          attempt.count !== list.getElementsByClassName('kc_head').length) {
+        stop('无法确认分页位置，请重新查询');
+        return update();
+      }
+      cursor.value = String(attempt.before);
+    }
+    retry = false;
+    if (page > Number(cursor.value)) {
+      attempt = {page, cursor, before: Number(cursor.value),
+        last: lastCourse(),
+        count: list.getElementsByClassName('kc_head').length};
       link.addEventListener('click', e => e.preventDefault(), {once:true});
       link.click();
-      lastProgress = Date.now();
-      if (Number(byId('jspage')?.value) === page &&
-          Number(byId('globJsPage')?.value) === requested && !finished()) {
-        stop('分页未响应，请重新查询');
+      if (current() !== running || finished()) return update();
+      if (hasWarning()) return fail('教务网提示异常');
+      if (Number(byId('jspage')?.value) === page && Number(cursor.value) === attempt.before) {
+        return fail('分页未响应');
       }
-    } else if (Date.now() - lastProgress > 15000) {
-      stop('加载超时，请重新查询');
+      watchProgress();
+    } else if (!watchdog) {
+      watchProgress();
     }
     update();
     if (running) schedule();
@@ -134,6 +301,9 @@
     if (now !== list) {
       stop('');
       list = now;
+      query = queryKey();
+      attempt = null;
+      retry = false;
     }
     if (!list) {
       bar.remove();
@@ -144,9 +314,20 @@
       if (title) title.after(bar);
       else list.prepend(bar);
     }
-    if (finished()) stop('已全部加载');
+    if (finished()) {
+      retry = false;
+      stop('已全部加载');
+    }
+    if (attempt && Number(byId('jspage')?.value) > attempt.page) {
+      attempt = null;
+      retry = false;
+      clearTimeout(watchdog);
+      watchdog = null;
+      if (!running && note) note = '已暂停';
+    }
+    if (running && hasWarning()) return fail('教务网提示异常');
     more.disabled = finished();
-    const action = running ? '暂停加载' : finished() ? '已加载完' : '加载全部';
+    const action = running ? '暂停加载' : finished() ? '已加载完' : retry ? '重试本页' : note ? '继续加载' : '加载全部';
     if (more.textContent !== action) more.textContent = action;
 
     const extras = new Set([...selected].filter(v => !common.includes(v)));
@@ -159,6 +340,7 @@
         value = raw ? Number(raw) : NaN;
         if (Number.isFinite(value)) credits.set(head, value);
       }
+      markCourse(head, value);
       const valid = Number.isFinite(value);
       if (!valid) unknown++;
       else if (!common.includes(value)) extras.add(value);
@@ -178,6 +360,7 @@
       other.disabled = !values.length;
     }
     other.value = '';
+    status.classList.toggle('zcf-error', retry && !running);
     const message = '已加载 ' + heads.length + ' 门 · 匹配 ' + matches + ' 门'
       + (unknown ? ' · 另保留 ' + unknown + ' 门学分未知' : '')
       + (running ? ' · 加载中…' : note && !finished() ? ' · ' + note : '');
@@ -186,6 +369,10 @@
   let pending = false;
   new MutationObserver(records => {
     if (pending || records.every(r => bar.contains(r.target))) return;
+    if (running && records.some(r => !bar.contains(r.target)) && hasWarning()) {
+      fail('教务网提示异常');
+      return;
+    }
     if (!records.some(r => r.target.closest?.('#contentBox') ||
       [...r.addedNodes].some(n => n.id === 'contentBox' || n.querySelector?.('#contentBox')))) return;
     pending = true;

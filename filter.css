@@ -16,7 +16,24 @@
 #zcf-bar select { width: 76px; height: 29px; border: 1px solid #bed1e1; border-radius: 5px; background: white; color: #224c72; }
 #zcf-bar label { margin: 0 6px; font-weight: normal; cursor: pointer; }
 #zcf-bar input { vertical-align: middle; margin: 0; }
-#zcf-bar button:last-of-type { width: 88px; }
+#zcf-bar #zcf-load { width: 88px; }
 #zcf-bar button:disabled { opacity: .65; cursor: default; }
 #zcf-bar input[type=number] { width: 74px; height: 29px; box-sizing: border-box; padding: 3px 5px; border: 1px solid #bed1e1; border-radius: 5px; color: #224c72; background: white; font: inherit; }
 #zcf-bar input[type=number]:invalid { border-color: #bd4200; }
+#zcf-bar .zcf-error, #zcf-bar small { color: #a83809; }
+#zcf-bar small:empty, #zcf-favorites[hidden] { display: none; }
+#zcf-bar button[aria-expanded=true] { background: #e0eefb; border-color: #4381ba; }
+#contentBox button.zcf-star {
+  display: inline-block; background: white; color: #47627b; border: 1px solid #b5cede;
+  font: 18px/22px system-ui, sans-serif; margin: 0 6px; padding: 0 5px;
+  border-radius: 5px; cursor: pointer; vertical-align: middle;
+}
+#contentBox .zcf-star::before { content: "☆"; }
+#contentBox .zcf-star[aria-pressed=true]::before { content: "★"; }
+#contentBox .zcf-star[aria-pressed=true], #contentBox .zcf-star:hover {
+  color: #a65900; border-color: #e4b451; background: #fff5d6;
+}
+#zcf-favorites { flex: 1 0 100%; max-height: 290px; overflow: auto; border-top: 1px solid #d5e3ef; padding-top: 6px; }
+#zcf-favorites > div { display: grid; align-items: center; gap: 8px; grid-template-columns: minmax(90px, 1fr) minmax(85px, 20%) 72px auto; padding: 5px 4px; }
+#zcf-favorites > div:nth-child(odd) { background: white; }
+#zcf-favorites code { background: transparent; color: #47627b; overflow-wrap: anywhere; user-select: all; }
