@@ -136,7 +136,12 @@
     if (!favorites.size) drawer.textContent = '点击课程旁的 ☆ 或在上方选择课程加入收藏。';
     for (const course of [...favorites.values()].sort((a,b) => b.time - a.time)) {
       const row = document.createElement('div');
-      const name = document.createElement('strong');
+      const name = document.createElement('button');
+      name.type = 'button';
+      name.className = 'zcf-open-course';
+      name.title = '查看教学班 · ' + course.code;
+      name.setAttribute('aria-label', '查看教学班 ' + course.name + ' ' + course.code);
+      name.onclick = () => openFavorite(course);
       name.textContent = course.name;
       const code = document.createElement('code');
       code.textContent = course.code;
@@ -149,6 +154,146 @@
       drawer.append(row);
     }
   }
+
+  // Use the portal's own search and expand controls. No selection requests.
+  const jumpMessage = document.createElement('div');
+  jumpMessage.id = 'zcf-jump-message';
+  jumpMessage.setAttribute('role', 'status');
+  let navigation = 0;
+  function reportJump(message) {
+    if (!message) {
+      jumpMessage.remove();
+      return;
+    }
+    jumpMessage.textContent = message;
+    byId('contentBox')?.before(jumpMessage);
+  }
+
+  function findFavorite(course) {
+    const heads = [...(current()?.querySelectorAll('.panel > .kc_head') || [])];
+    const exact = heads.find(head => stars.get(head)?.course.id === course.id);
+    if (exact) return exact;
+    if (!course.code || course.code === '—') return null;
+    const matches = heads.filter(head => stars.get(head)?.course.code === course.code);
+    return matches.length === 1 ? matches[0] : null;
+  }
+
+  function showCourse(head, course, ticket) {
+    const panel = head.parentElement;
+    if (panel.classList.contains('zcf-hidden')) {
+      selected.clear();
+      update();
+    }
+    drawer.hidden = true;
+    renderFavorites();
+    reportJump('');
+    const toggle = head.querySelector('.expand_close');
+    const body = panel.querySelector('.panel-body');
+    // The first result is often already expanded by the portal.
+    if (toggle?.classList.contains('expand1') ||
+        (!toggle?.classList.contains('close1') && body && getComputedStyle(body).display === 'none')) {
+      head.click();
+    }
+    document.querySelectorAll('#contentBox .zcf-target').forEach(el => el.classList.remove('zcf-target'));
+    panel.classList.add('zcf-target');
+    const scroll = () => {
+      if (ticket !== navigation || !panel.isConnected) return;
+      panel.scrollIntoView({block: 'start', behavior: 'instant'});
+    };
+    scroll();
+    // The portal slides the previous panel closed over 400 ms.
+    setTimeout(() => {
+      if (ticket !== navigation || !panel.isConnected) return;
+      if (getComputedStyle(panel).display === 'none') {
+        reportJump(course.name + ' 已找到，但被其他筛选条件隐藏，请检查页面的隐藏设置。');
+      } else if (panel.getBoundingClientRect().top < 0) scroll();
+    }, 480);
+    setTimeout(() => {
+      if (ticket === navigation) panel.classList.remove('zcf-target');
+    }, 3200);
+  }
+
+  function setSearchField(field, value) {
+    if (!field || ![...field.options].some(o => o.value === value)) return false;
+    field.value = value;
+    field.dispatchEvent(new Event('change', {bubbles: true}));
+    field.dispatchEvent(new Event('chosen:updated', {bubbles: true}));
+    return field.value === value;
+  }
+
+  async function openFavorite(course) {
+    const ticket = ++navigation;
+    if (running) stop('已暂停');
+    update();
+    const loaded = findFavorite(course);
+    if (loaded) return showCourse(loaded, course, ticket);
+
+    const search = byId('searchTool');
+    const code = course.code && course.code !== '—' ? course.code : '';
+    const label = course.name + (code ? '（' + code + '）' : '');
+    if (!search || !code || code === '00000000') {
+      reportJump('无法按课程号定位 ' + label + '，请在教务网按名称搜索。');
+      return;
+    }
+    reportJump('正在查找 ' + label + '…');
+    const previousForm = byId('zzxkSearchTable');
+    search.click();
+    const until = Date.now() + 12000;
+    let submitted = false;
+    while (ticket === navigation && Date.now() < until) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+      if (ticket !== navigation) return;
+      if (byId('current_dl') && byId('current_dl').value !== 'xk_9') {
+        reportJump('');
+        return;
+      }
+      if (hasWarning()) break;
+      if (!submitted) {
+        const form = byId('zzxkSearchTable');
+        const submit = byId('btn_cxjxb');
+        if (!form || !submit || submit.disabled) continue;
+        if (form === previousForm && (form.querySelectorAll('tr.tr-cxtj').length !== 1 ||
+            Date.now() < until - 11000)) continue;
+        const row = form.querySelector('tr.tr-cxtj');
+        const input = row?.querySelector('[name="cxnr"]');
+        if (!input || !row.querySelector('select[name="cxgx"]')) continue;
+        if (!setSearchField(row.querySelector('select[name="cxlb"]'), 'kcdm') ||
+            !setSearchField(row.querySelector('select[name="cxgx"]'), 'equal')) break;
+        input.value = code;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new Event('change', {bubbles: true}));
+        const capacity = byId('cx_ylcx');
+        if (capacity) capacity.checked = false;
+        submitted = true;
+        submit.click();
+      }
+      if (current()) {
+        update();
+        const target = findFavorite(course);
+        if (target) return showCourse(target, course, ticket);
+      }
+      if (document.querySelector('#contentBox .nodata')) break;
+    }
+    if (ticket === navigation) {
+      // A no-results search removes the course list. Keep the drawer reachable.
+      if (!current() && byId('contentBox')) {
+        byId('contentBox').before(bar);
+        available.clear();
+        more.disabled = true;
+        status.textContent = '未找到课程';
+        renderFavorites();
+      }
+      reportJump('未能定位 ' + label + '，请检查本学期是否开课或稍后重试。');
+    }
+  }
+
+  document.addEventListener('click', event => {
+    if (event.isTrusted && event.target.closest('#nav_tab, #btn_search_engine, #btn_cxjxb')) {
+      navigation++;
+      if (!current()) bar.remove();
+      reportJump('');
+    }
+  }, true);
 
   function recordFavorite(key, value) {
     if (!key.startsWith(prefix)) return;
@@ -366,7 +511,7 @@
       retry = false;
     }
     if (!list) {
-      bar.remove();
+      if (bar.closest('.tjxk_list')) bar.remove();
       return;
     }
     if (bar.parentNode !== list) {

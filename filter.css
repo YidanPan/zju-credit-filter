@@ -47,3 +47,12 @@
   z-index: 5; margin: 0; width: 26px; height: 26px; padding: 0;
   pointer-events: auto !important; visibility: visible !important; opacity: 1 !important;
 }
+#zcf-favorites button.zcf-open-course {
+  text-align: left; font-weight: 600; padding: 3px 4px; color: #075eaa;
+  background: transparent; border-color: transparent; overflow-wrap: anywhere;
+}
+#zcf-favorites button.zcf-open-course:hover, #zcf-favorites button.zcf-open-course:focus-visible {
+  background: #e7f2ff; text-decoration: underline;
+}
+#contentBox .zcf-target { scroll-margin-top: 72px; outline: 3px solid #1674c2; outline-offset: 2px; }
+#zcf-jump-message { margin: 8px 0; padding: 8px 12px; background: #fffae9; color: #754900; font-size: 14px; }
